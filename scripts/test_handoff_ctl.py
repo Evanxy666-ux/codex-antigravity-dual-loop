@@ -361,7 +361,9 @@ class DualLoopControllerTest(unittest.TestCase):
             self.assertTrue((box / "handoff_state.json").is_file())
 
     def test_install_filters_payload_and_restores_previous_on_failed_self_test(self) -> None:
-        source, target = self.handoff_dir / "source", self.handoff_dir / "skills"
+        source = self.handoff_dir / "source"
+        # Keep the input noncanonical on every OS, even when the temp root has no alias.
+        target = source / ".." / "skills"
         for name in install_payload.REQUIRED:
             path = source / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -380,7 +382,10 @@ class DualLoopControllerTest(unittest.TestCase):
         with mock.patch.object(install_payload.subprocess, "run", side_effect=failure) as runner:
             with self.assertRaises(subprocess.CalledProcessError):
                 install_payload.install(source, target)
-        self.assertIn(str(dest / "scripts"), runner.call_args.args[0])
+        invoked = runner.call_args.args[0]
+        scripts_path = dest / "scripts"
+        self.assertNotEqual(str(scripts_path), str(scripts_path.resolve()))
+        self.assertEqual(Path(invoked[invoked.index("-s") + 1]), scripts_path.resolve())
         self.assertEqual((dest / "SKILL.md").read_text(encoding="utf-8"), "previous")
         (source / "scripts/handoff_ctl.py").unlink()
         with self.assertRaises(ValueError):
