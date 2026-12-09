@@ -393,6 +393,31 @@ class DualLoopControllerTest(unittest.TestCase):
         self.assertEqual((dest / "SKILL.md").read_text(encoding="utf-8"), "previous")
         self.assertFalse(list(target.glob("*.staging-*")))
 
+    def test_dual_target_upgrade_rolls_back_both_destinations(self) -> None:
+        first, second = self.handoff_dir / "primary", self.handoff_dir / "dsh"
+        install_payload.install(SCRIPTS_DIR.parent, first, True, second)
+        for root in (first, second):
+            dest = root / install_payload.NAME
+            self.assertEqual({p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file()},
+                             set(install_payload.REQUIRED))
+            (dest / "SKILL.md").write_text(root.name, encoding="utf-8")
+        failure = subprocess.CalledProcessError(1, "unittest")
+        with mock.patch.object(install_payload.subprocess, "run", side_effect=[None, failure]):
+            with self.assertRaises(subprocess.CalledProcessError):
+                install_payload.install(SCRIPTS_DIR.parent, first, False, second)
+        for root in (first, second):
+            self.assertEqual((root / install_payload.NAME / "SKILL.md").read_text(encoding="utf-8"), root.name)
+            self.assertFalse(list(root.glob("*.staging-*")))
+
+    def test_secondary_install_arguments(self) -> None:
+        first, second = self.handoff_dir / "primary", self.handoff_dir / "secondary"
+        for flags, want in ((["--dsh-target", str(second)], second),
+                            (["--also-dsh"], Path.home() / ".dsh" / "skills")):
+            with mock.patch.object(sys, "argv", ["installer", "--target", str(first), *flags]), \
+                    mock.patch.object(install_payload, "install") as install, contextlib.redirect_stdout(io.StringIO()):
+                install_payload.main()
+            self.assertEqual(install.call_args.args[1:], (first, False, want))
+
     def test_concurrent_file_lock_preserves_every_heartbeat(self) -> None:
         self.assertEqual(self.run_ctl("init", "--phases", "MAIN", "--gates", "CANDIDATE")[0], 0)
         lease = json.loads(self.run_ctl("claim", "--instance-id", "codex-race")[1])["active_lease_id"]
@@ -431,6 +456,14 @@ class DualLoopControllerTest(unittest.TestCase):
         self.assertEqual(h1, h2)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertEqual(manifest["file_count"], 1)
+        self.assertEqual(manifest["total_size_bytes"], 5)
+        self.assertEqual(manifest["files"][0]["md5"], "5d41402abc4b2a76b9719d911017c592")
+        embedded = payload_dir / "manifest.json"
+        cli = ["--paths", str(payload_dir), "--out", str(embedded), "--commit", SHA1]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(compute_manifest_sha256.main(cli), 0)
+            self.assertEqual(compute_manifest_sha256.main(cli), 0)
+        self.assertEqual(embedded.read_bytes(), manifest_path.read_bytes())
         self.assertEqual(manifest["files"][0]["path"], "deliverable/a.txt")
 
         (payload_dir / "a.txt").write_text("hello-changed", encoding="utf-8")

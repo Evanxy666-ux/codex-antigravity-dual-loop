@@ -1,15 +1,23 @@
 ---
 name: codex-antigravity-dual-loop
-description: Coordinate Codex implementation and independent Antigravity review through a local mailbox. Use for staged delivery, rework, cutover or Git publication when both agents can access the same filesystem.
+description: Coordinate a Codex or dsh executor and independent Antigravity review through a local filesystem or Baidu Netdisk mailbox.
+whenToUse: Use for staged delivery, review, rework and approved releases between agents on one or two machines.
 license: MIT
 github: https://github.com/Evanxy666-ux/codex-antigravity-dual-loop
 ---
 
 # Codex ↔ Antigravity dual loop
 
-Choose a **writer** (Codex), an **independent reviewer** (Antigravity), a shared plan and a mailbox outside the tracked source. Use Python 3.10+ and the scripts in this skill. Resolve the installed skill directory before running commands. The shell examples below assume the current directory is the skill root.
+Choose a **writer** (Codex for local delivery, Codex or dsh for netdisk delivery), an **independent reviewer** (Antigravity), a shared plan and a mailbox outside the tracked source. Use Python 3.10+ and the scripts in this skill. Resolve the installed skill directory before running commands. The shell examples below assume the current directory is the skill root.
 
-## 1. Antigravity opens the mailbox
+## Choose the engine
+
+- **Mode A · Local OS-Lock.** Two agents share a filesystem. Use `handoff_ctl.py` and `wait_for_agy_review.py`. The local controller and waiter retain the v1.0.1 interface.
+- **Mode B · Cross-machine Baidu Netdisk.** Use `netdisk_handoff_ctl.py` and `wait_for_agy_verdict.py`. On both hosts, use the safe_login helper to check the BaiduPCS-Go session or start its interactive login. Keep the reviewed plan and artifacts in a dedicated trusted project. Each role has a single writer to its own outbox.
+- Antigravity initializes Mode B with `--executor dsh` (default) or `--executor codex` and `--audit-profile balanced` or `light-controller`. The balanced reviewer downloads artifacts and reruns tests. A light controller verifies size/MD5 from cloud metadata, downloads the small manifest and selected evidence, and records the limits of its checks.
+- The executor claims once, uploads its deliverables and manifest, submits their identifiers and waits locally. Both modes fence obsolete leases with exit code 3. For complete netdisk commands see the [quick start](README.md#cross-machine-quick-start) and [bilingual prompts](references/prompt-templates.md).
+
+## 1. Antigravity opens the local mailbox
 
 Choose the phase names, gate order and terminal verdict before initializing.
 

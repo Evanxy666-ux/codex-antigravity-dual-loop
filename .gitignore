@@ -6,3 +6,5 @@ venv/
 Thumbs.db
 *.tmp
 .controller.lock
+.bridge_cache/
+bin/

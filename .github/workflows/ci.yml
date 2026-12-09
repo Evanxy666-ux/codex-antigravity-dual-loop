@@ -33,12 +33,21 @@ jobs:
           files = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")[:-1]
           required = {
               "SKILL.md", "README.md", "README.zh-CN.md", "LICENSE", ".gitignore",
-              "install.ps1", "install.sh", ".github/workflows/ci.yml",
+              "install.ps1", "install.sh", ".gitattributes", ".github/workflows/ci.yml",
+              "scripts/netdisk_handoff_ctl.py", "scripts/wait_for_agy_verdict.py",
+              "scripts/safe_login.ps1", "scripts/safe_login.sh", "scripts/test_netdisk_handoff_ctl.py",
               "scripts/handoff_ctl.py", "scripts/test_handoff_ctl.py", "scripts/install_payload.py",
               "scripts/compute_manifest_sha256.py", "scripts/wait_for_agy_review.py",
               "references/prompt-templates.md", "references/lessons-log.md",
           }
-          assert required <= set(files), sorted(required - set(files))
+          assert required == set(files), sorted(required.symmetric_difference(files))
+          assert len(required) == 21
+          release_files = required - {".github/workflows/ci.yml", ".gitignore", ".gitattributes"}
+          payload = release_files - {"install.ps1", "install.sh", "README.md", "README.zh-CN.md"}
+          assert len(release_files) == 18 and len(payload) == 14
+          for name in required:
+              if name.endswith((".py", ".sh")):
+                  assert b"\r" not in Path(name).read_bytes(), name
           skill = Path("SKILL.md").read_text(encoding="utf-8")
           header = skill.split("---\n", 2)
           assert len(header) == 3 and not header[0] and len(skill.splitlines()) < 220
@@ -46,6 +55,7 @@ jobs:
                        "github: https://github.com/Evanxy666-ux/codex-antigravity-dual-loop"):
               assert line in header[1].splitlines()
           assert re.search(r"(?m)^description: \S", header[1])
+          assert re.search(r"(?m)^whenToUse: \S", header[1])
           home = re.compile(r"(?i)(?:[a-z]:[\\/]+users[\\/]+|/(?:home|Users)/)[\w.-]+")
           for name in files:
               assert "__pycache__" not in Path(name).parts and not name.endswith((".pyc", ".pyo"))
@@ -53,8 +63,8 @@ jobs:
       - name: Install in a temporary Windows directory
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./install.ps1 -TargetSkillsDir (Join-Path $env:RUNNER_TEMP 'skill smoke test')
+        run: ./install.ps1 -TargetSkillsDir (Join-Path $env:RUNNER_TEMP 'skill smoke test') -InstallDsh -DshSkillsDir (Join-Path $env:RUNNER_TEMP 'dsh smoke test')
       - name: Install in a temporary POSIX directory
         if: runner.os != 'Windows'
         shell: bash
-        run: PYTHON=python bash ./install.sh "$RUNNER_TEMP/skill smoke test"
+        run: PYTHON=python bash ./install.sh "$RUNNER_TEMP/skill smoke test" --dsh --dsh-target "$RUNNER_TEMP/dsh smoke test"

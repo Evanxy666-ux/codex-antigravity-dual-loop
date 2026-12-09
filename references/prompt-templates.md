@@ -80,3 +80,23 @@ REVIEW_REQUIRED 时执行 agy-begin-review，独立核对完整性、复跑测�
 合并三层发现后签发绑定哈希的裁决。发布关实查远端引用、Release 附件和 CI。
 TERMINAL_STOP 时移除巡检任务，并向用户报告验收结果。
 ```
+
+## 6. Netdisk kickoff / 跨机网盘开工
+
+```text
+Antigravity: initialize project <slug> under <bridge root> with --executor <dsh|codex>,
+--audit-profile <balanced|light-controller>, phases <phases> and gates <gates>. Start a ten-minute patrol.
+Executor: pull the plan, claim a unique lease, build in <checkout>, generate the dual-hash manifest,
+upload <deliverable> into the project, submit its commit and manifest SHA-256, then run wait_for_agy_verdict.py.
+Balanced reviewer: download the approved scope, recompute SHA-256 and rerun tests.
+Light controller: verify remote size/MD5, pull the small manifest and evidence, and name each untested step.
+For a policy change, record the exact scope in the mailbox and obtain direct user confirmation.
+```
+
+```text
+Antigravity：在 <桥接根> 建立 <项目>，指定 --executor <dsh|codex>、--audit-profile <balanced|light-controller>、
+<阶段> 和 <关卡>，启动十分钟巡检。执行端拉取计划、领取租约、构建 <交付物> 并生成双哈希清单。
+上传到项目交付目录后，提交 commit 和清单 SHA-256，再运行 wait_for_agy_verdict.py。
+balanced 验收方下载授权范围内的完整产物，复算 SHA-256 并复跑测试；light-controller 核对云端大小和 MD5，
+下载小清单与选定证据，逐项记录未实测部分。权限变更须写入信箱，并由用户在执行端会话直接确认。
+```

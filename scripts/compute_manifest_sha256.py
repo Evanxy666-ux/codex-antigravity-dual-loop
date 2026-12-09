@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Generate a deterministic release manifest JSON and print its 64-hex SHA-256."""
+"""Generate a deterministic deliverable manifest JSON (with byte size, MD5, and SHA-256) and print its 64-hex SHA-256.
+
+Recording both MD5 and SHA-256 allows full local SHA-256 verification (in `balanced` profile) as well as
+zero-download remote metadata verification via `BaiduPCS-Go meta` (in `light-controller` profile).
+"""
 
 from __future__ import annotations
 
@@ -15,32 +19,53 @@ if hasattr(sys.stdout, "reconfigure"):
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-DEFAULT_SKIP_DIRS = {".git", "__pycache__", "node_modules", ".next", ".venv", "venv"}
+DEFAULT_SKIP_DIRS = {
+    ".git",
+    "__pycache__",
+    "node_modules",
+    ".next",
+    ".venv",
+    "venv",
+    ".ipynb_checkpoints",
+    "scratch",
+}
+
+
+def hash_file_dual(path: Path) -> tuple[str, str]:
+    md5 = hashlib.md5()
+    sha256 = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            md5.update(chunk)
+            sha256.update(chunk)
+    return md5.hexdigest(), sha256.hexdigest()
 
 
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    """Compatibility helper used by local-engine callers."""
+    return hash_file_dual(path)[1]
 
 
-def collect_entries(paths: list[Path], skip_dirs: set[str]) -> list[dict[str, object]]:
+def collect_entries(paths: list[Path], skip_dirs: set[str], exclude_file: Path | None = None) -> list[dict[str, object]]:
     records: list[dict[str, object]] = []
     seen_real: set[Path] = set()
+    excl_real = exclude_file.resolve() if exclude_file else None
     for raw in paths:
         target = raw.resolve()
         if not target.exists():
             raise FileNotFoundError(f"Target path not found: {raw}")
         if target.is_file():
+            if excl_real and target == excl_real:
+                continue
             if target not in seen_real:
                 seen_real.add(target)
+                md5_hex, sha256_hex = hash_file_dual(target)
                 records.append(
                     {
                         "path": target.name,
                         "size_bytes": target.stat().st_size,
-                        "sha256": sha256_file(target),
+                        "md5": md5_hex,
+                        "sha256": sha256_hex,
                     }
                 )
         elif target.is_dir():
@@ -51,30 +76,35 @@ def collect_entries(paths: list[Path], skip_dirs: set[str]) -> list[dict[str, ob
                     continue
                 if item.is_file():
                     real = item.resolve()
-                    if real in seen_real:
+                    if (excl_real and real == excl_real) or real in seen_real:
                         continue
                     seen_real.add(real)
                     rel_posix = f"{root_label}/{item.relative_to(target).as_posix()}"
+                    md5_hex, sha256_hex = hash_file_dual(item)
                     records.append(
                         {
                             "path": rel_posix,
                             "size_bytes": item.stat().st_size,
-                            "sha256": sha256_file(item),
+                            "md5": md5_hex,
+                            "sha256": sha256_hex,
                         }
                     )
     records.sort(key=lambda r: str(r["path"]))
     return records
 
 
-def build_manifest(paths: list[Path], *, commit: str = "", label: str = "") -> tuple[bytes, str]:
-    entries = collect_entries(paths, DEFAULT_SKIP_DIRS)
+def build_manifest(
+    paths: list[Path], *, commit: str = "", label: str = "", exclude_file: Path | None = None
+) -> tuple[bytes, str]:
+    entries = collect_entries(paths, DEFAULT_SKIP_DIRS, exclude_file=exclude_file)
     if not entries:
         raise ValueError("No files found in target paths to hash.")
     payload = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "label": label,
         "commit_sha": commit,
         "file_count": len(entries),
+        "total_size_bytes": sum(int(r["size_bytes"]) for r in entries),
         "files": entries,
     }
     manifest_bytes = (json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
@@ -84,7 +114,7 @@ def build_manifest(paths: list[Path], *, commit: str = "", label: str = "") -> t
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Compute deterministic manifest JSON and 64-hex release_manifest_sha256."
+        description="Compute deterministic manifest JSON (size + MD5 + SHA-256) and 64-hex release_manifest_sha256."
     )
     parser.add_argument("--paths", nargs="+", type=Path, required=True, help="One or more files or directories.")
     parser.add_argument("--out", type=Path, default=None, help="Optional path to write manifest JSON.")
@@ -93,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", dest="as_json", action="store_true", help="Output structured JSON instead of raw hash.")
     args = parser.parse_args(argv)
 
-    manifest_bytes, digest = build_manifest(args.paths, commit=args.commit, label=args.label)
+    manifest_bytes, digest = build_manifest(args.paths, commit=args.commit, label=args.label, exclude_file=args.out)
     if args.out is not None:
         out_path = args.out.resolve()
         out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -10,6 +10,13 @@
 | An agent is waiting for review | Block in the local Python waiter. The reviewer checks every ten minutes, ends idle ticks on `NO_OP` and removes its schedule at terminal state. |
 | An external system requires a real trial | Keep hardware or cloud validation pending until directly observed. Record engineering acceptance and external evidence individually. |
 
+## Cross-machine delivery
+
+- Give each role one outbox and one active writer. Order immutable events by logical sequence and role. Use a new project slug for a new history.
+- Keep caches outside the installation and scope them to the bridge root and project. Reuse cached events on idle patrols and back off on transient network errors.
+- Verify the uploaded manifest before a submission. Match the reviewer verdict to the same phase, gate, commit and digest. Record full-download verification separately from size and MD5 checks.
+- Let the storage client handle interactive authentication. Keep account identifiers and login material out of event summaries and published artifacts.
+
 ## /learn template
 
 ```text
